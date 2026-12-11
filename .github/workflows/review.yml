@@ -1,0 +1,41 @@
+name: Review window
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 23 18 12 *'
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: review-publication
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.publication.outputs.page_url }}
+    steps:
+      - name: Prepare site
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARCHIVE_KEY: ${{ secrets.REVIEW_ARCHIVE }}
+        run: |
+          set -eu
+          mkdir dist
+          if [[ $(date -u +%s) -ge $(date -u -d '2026-12-18 23:00:00 UTC' +%s) ]]; then
+            echo '<!doctype html><meta charset="utf-8"><meta name="robots" content="noindex"><title>评审结束</title><h1>本次评审已结束</h1><p>感谢你的反馈。</p>' > dist/index.html
+          else
+            gh release download review-package --repo "$GITHUB_REPOSITORY" --pattern review.enc
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:ARCHIVE_KEY -in review.enc -out "$RUNNER_TEMP/review.zip"
+            unzip -q "$RUNNER_TEMP/review.zip" -d dist
+            test -s dist/index.html
+          fi
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: dist
+          retention-days: 1
+      - name: Publish
+        id: publication
+        uses: actions/deploy-pages@v4
