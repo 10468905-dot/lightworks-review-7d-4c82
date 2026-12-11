@@ -1,41 +1,40 @@
-name: Review window
+name: Close the review window
 on:
   workflow_dispatch:
   schedule:
-    - cron: '0 23 18 12 *'
-permissions:
-  contents: read
-  pages: write
-  id-token: write
+    - cron: '0,25 23 18,19 12 *'
+permissions: {}
 concurrency:
   group: review-publication
   cancel-in-progress: false
 jobs:
-  publish:
+  close:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     environment:
       name: github-pages
-      url: ${{ steps.publication.outputs.page_url }}
     steps:
-      - name: Prepare site
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ARCHIVE_KEY: ${{ secrets.REVIEW_ARCHIVE }}
+      - name: Check closing time
+        run: test "$(date -u +%s)" -ge "$(date -u -d '2026-12-18T23:00:00Z' +%s)"
+      - name: Create the closing notice
         run: |
-          set -eu
-          mkdir dist
-          if [[ $(date -u +%s) -ge $(date -u -d '2026-12-18 23:00:00 UTC' +%s) ]]; then
-            echo '<!doctype html><meta charset="utf-8"><meta name="robots" content="noindex"><title>评审结束</title><h1>本次评审已结束</h1><p>感谢你的反馈。</p>' > dist/index.html
-          else
-            gh release download review-package --repo "$GITHUB_REPOSITORY" --pattern review.enc
-            openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:ARCHIVE_KEY -in review.enc -out "$RUNNER_TEMP/review.zip"
-            unzip -q "$RUNNER_TEMP/review.zip" -d dist
-            test -s dist/index.html
-          fi
+          mkdir closed
+          echo '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>本次评审已结束</title><h1>本次评审已结束</h1><p>感谢你给星光新产业国际站的反馈。</p></html>' > closed/index.html
       - uses: actions/upload-pages-artifact@v4
         with:
-          path: dist
+          path: closed
           retention-days: 1
-      - name: Publish
-        id: publication
-        uses: actions/deploy-pages@v4
+      - uses: actions/deploy-pages@v4
+  finish:
+    needs: close
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: End this one-time schedule
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method PUT "repos/$GITHUB_REPOSITORY/actions/workflows/review.yml/disable"
